@@ -1,7 +1,6 @@
 rule discord_token_store_access_by_foreign_process {
 
   meta:
-    author                  = "Kat"
     description             = "Detects a non-Discord process reading the Discord desktop token store (Local Storage\\leveldb) or the DPAPI-protected key file (Local State). High-fidelity indicator of Discord token theft by a stealer/grabber, firing at theft time rather than at token-use time."
     rule_version            = "1.0"
     yara_l_version          = "2.0"
@@ -10,14 +9,9 @@ rule discord_token_store_access_by_foreign_process {
     mitre_attack_tactic     = "Credential Access"
     mitre_attack_technique  = "T1539"
     mitre_attack_url        = "https://attack.mitre.org/techniques/T1539/"
-    reference               = "Token is AES-GCM encrypted in Chromium LevelDB; the key is DPAPI-protected in Local State (Chromium os_crypt scheme). A grabber must read both paths."
     platform                = "WINDOWS"
-    data_source             = "Sysmon file events / Windows Security 4663 (requires a ReadData SACL on the Discord Local Storage path) / EDR file telemetry"
-    false_positives         = "Backup agents, AV/EDR scanners, search indexers and cloud-sync clients may legitimately read these paths; extend the allowlist below for your estate."
 
   events:
-    // File-access telemetry. FILE_OPEN/READ cover a SACL 4663 read;
-    // FILE_CREATION/COPY cover a grabber duplicating the store out.
     (
         $e.metadata.event_type = "FILE_OPEN" or
         $e.metadata.event_type = "FILE_READ" or
@@ -25,21 +19,18 @@ rule discord_token_store_access_by_foreign_process {
         $e.metadata.event_type = "FILE_CREATION"
     )
 
-    // Target is the Discord token store or the DPAPI key file.
-    // Covers stable / Canary / PTB, and both path separators.
     (
         $e.target.file.full_path = /[\\\/]discord(canary|ptb|development)?[\\\/]local storage[\\\/]leveldb[\\\/]/ nocase or
         $e.target.file.full_path = /[\\\/]discord(canary|ptb|development)?[\\\/]local state$/ nocase
     )
 
-    // Actor is NOT a legitimate Discord executable.
+    // NOT Discord
     not $e.principal.process.file.full_path = /[\\\/]discord(canary|ptb|development)?\.exe$/ nocase
 
-    // Allowlist of known-good readers — TUNE for your environment.
+    // Change the allowlist since you won't have all of these
     not $e.principal.process.file.full_path = /[\\\/](msmpeng|mssense|csfalconservice|windefend|searchindexer|searchprotocolhost|onedrive|backup[a-z0-9]*)\.exe$/ nocase
 
   outcome:
-    $risk_score       = 85
     $reader_process   = $e.principal.process.file.full_path
     $reader_cmdline   = $e.principal.process.command_line
     $accessed_file    = $e.target.file.full_path
